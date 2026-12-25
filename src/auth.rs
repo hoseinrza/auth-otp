@@ -112,6 +112,68 @@ impl AuthManager {
             .and_then(|username| self.users.get(&username))
     }
 
+    /// Returns all users ordered by id. Callers must authorize access to this
+    /// administrative view before exposing it.
+    pub fn users(&self) -> Vec<User> {
+        let mut users: Vec<User> = self.users.values().cloned().collect();
+        users.sort_by_key(User::id);
+        users
+    }
+
+    /// Deletes a user and clears their rate-limit counters. Callers must
+    /// authorize this administrative operation.
+    pub fn delete_user(&mut self, username: &str) -> Result<()> {
+        let username = normalize_username(username)?;
+
+        if self.users.remove(&username).is_none() {
+            return Err(AuthError::UserNotFound);
+        }
+
+        self.clear_limits(&username);
+        Ok(())
+    }
+
+    /// Disables TOTP and discards any pending secret for a user. Callers must
+    /// authorize this administrative operation.
+    pub fn reset_totp(&mut self, username: &str) -> Result<()> {
+        let username = normalize_username(username)?;
+        let user = self
+            .users
+            .get_mut(&username)
+            .ok_or(AuthError::UserNotFound)?;
+
+        if !user.otp_enabled && user.otp_secret.is_none() {
+            return Err(AuthError::OtpNotEnabled);
+        }
+
+        user.otp_enabled = false;
+        user.otp_secret = None;
+        user.last_otp_step = None;
+        self.otp_limiter.reset(&format!("otp:{username}"));
+
+        Ok(())
+    }
+
+    /// Clears login, OTP, and disable-TOTP rate-limit counters for a user.
+    /// Callers must authorize this administrative operation.
+    pub fn unlock(&mut self, username: &str) -> Result<()> {
+        let username = normalize_username(username)?;
+
+        if !self.users.contains_key(&username) {
+            return Err(AuthError::UserNotFound);
+        }
+
+        self.clear_limits(&username);
+        Ok(())
+    }
+
+    fn clear_limits(&self, username: &str) {
+        self.login_limiter.reset(&format!("login:{username}"));
+        self.login_limiter
+            .reset(&format!("disable-totp:{username}"));
+        self.otp_limiter.reset(&format!("otp:{username}"));
+    }
+
     pub fn login(
         &mut self,
         username: &str,

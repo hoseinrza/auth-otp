@@ -173,6 +173,50 @@ fn one_time_codes_are_single_use_when_consumed() {
 }
 
 #[test]
+fn admin_operations_manage_users_totp_and_rate_limits() {
+    let config = AuthConfig::default().login_limit(RateLimitConfig::new(1, 60).unwrap());
+    let mut auth = AuthManager::new(config).unwrap();
+    let now = 1_700_000_010;
+    let alice = auth.register("alice", PASSWORD).unwrap();
+    let bob = auth.register("bob", PASSWORD).unwrap();
+
+    let users = auth.users();
+    assert_eq!(users.len(), 2);
+    assert_eq!(users[0].id(), alice.id());
+    assert_eq!(users[1].id(), bob.id());
+
+    let setup = auth.setup_totp("alice").unwrap();
+    let code = totp::code(&setup.secret, now, auth.config().totp).unwrap();
+    auth.enable_totp("alice", &code, now).unwrap();
+    auth.reset_totp("alice").unwrap();
+    assert!(!auth.user("alice").unwrap().is_otp_enabled());
+    assert_eq!(auth.reset_totp("alice"), Err(AuthError::OtpNotEnabled));
+    assert_eq!(auth.reset_totp("missing"), Err(AuthError::UserNotFound));
+
+    assert_eq!(
+        auth.login("alice", "wrong password", None, now).err(),
+        Some(AuthError::InvalidCredentials)
+    );
+    assert_eq!(
+        auth.login("alice", PASSWORD, None, now).err(),
+        Some(AuthError::RateLimited {
+            retry_after_secs: 60
+        })
+    );
+    auth.unlock("alice").unwrap();
+    assert!(auth.login("alice", PASSWORD, None, now).is_ok());
+    assert_eq!(auth.unlock("missing"), Err(AuthError::UserNotFound));
+
+    auth.delete_user("bob").unwrap();
+    assert_eq!(auth.delete_user("bob"), Err(AuthError::UserNotFound));
+    assert_eq!(auth.users().len(), 1);
+    assert_eq!(
+        auth.login("bob", PASSWORD, None, now).err(),
+        Some(AuthError::InvalidCredentials)
+    );
+}
+
+#[test]
 fn invalid_configuration_and_totp_state_errors_are_rejected() {
     assert_eq!(
         AuthManager::new(AuthConfig::new("   ")).err(),
