@@ -1,0 +1,17 @@
+[package]
+name = "auth-otp"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+description = "Username/password authentication with TOTP, one-time codes, Argon2 hashing, and built-in rate limiting."
+keywords = ["authentication", "otp", "totp", "argon2", "rate-limit"]
+categories = ["authentication", "cryptography"]
+readme = "README.md"
+
+[dependencies]
+argon2 = "0.5"
+getrandom = "0.2"
+hmac = "0.12"
+sha1 = "0.10"
+subtle = "2"
