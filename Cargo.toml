@@ -5,7 +5,6 @@ edition = "2024"
 rust-version = "1.85"
 license = "MIT"
 repository = "https://github.com/hoseinrza/auth-otp"
-homepage = "https://github.com/hoseinrza/auth-otp"
 description = "Username/password authentication with TOTP, one-time codes, Argon2 hashing, and built-in rate limiting."
 keywords = ["authentication", "otp", "totp", "argon2", "rate-limit"]
 categories = ["authentication", "cryptography"]
