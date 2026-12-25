@@ -23,8 +23,8 @@
 //! # }
 //! ```
 
-pub mod error;
 mod auth;
+pub mod error;
 pub mod otp;
 pub mod password;
 pub mod rate_limit;

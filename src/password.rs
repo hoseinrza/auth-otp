@@ -39,7 +39,8 @@ pub(crate) fn hash_secret(secret: &str) -> Result<String> {
     let mut salt = [0u8; 16];
     getrandom::getrandom(&mut salt)?;
 
-    let salt = SaltString::encode_b64(&salt).map_err(|error| AuthError::Internal(error.to_string()))?;
+    let salt =
+        SaltString::encode_b64(&salt).map_err(|error| AuthError::Internal(error.to_string()))?;
 
     Argon2::default()
         .hash_password(secret.as_bytes(), &salt)
@@ -55,15 +56,30 @@ mod tests {
     fn hashes_and_verifies_a_password() {
         let hash = hash_password("correct horse battery staple").unwrap();
 
-        assert!(hash.starts_with("$argon2"));
+        assert!(hash.starts_with("$argon2id$v=19$"));
         assert!(verify_password("correct horse battery staple", &hash).unwrap());
         assert!(!verify_password("wrong password", &hash).unwrap());
     }
 
     #[test]
+    fn length_limits_count_characters_not_bytes() {
+        let password = "پ".repeat(MAX_PASSWORD_LEN);
+        let hash = hash_password(&password).unwrap();
+
+        assert!(verify_password(&password, &hash).unwrap());
+        assert_eq!(
+            hash_password(&"پ".repeat(MAX_PASSWORD_LEN + 1)),
+            Err(AuthError::WeakPassword)
+        );
+    }
+
+    #[test]
     fn rejects_short_and_long_passwords() {
         assert_eq!(hash_password("short"), Err(AuthError::WeakPassword));
-        assert_eq!(hash_password(&"a".repeat(129)), Err(AuthError::WeakPassword));
+        assert_eq!(
+            hash_password(&"a".repeat(129)),
+            Err(AuthError::WeakPassword)
+        );
     }
 
     #[test]

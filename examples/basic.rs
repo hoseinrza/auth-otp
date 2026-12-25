@@ -14,7 +14,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let setup_code = totp::code(&setup.secret, now, auth.config().totp)?;
     auth.enable_totp("alice", &setup_code, now)?;
 
-    let login_code = totp::code(&setup.secret, now + auth.config().totp.period(), auth.config().totp)?;
+    let login_code = totp::code(
+        &setup.secret,
+        now + auth.config().totp.period(),
+        auth.config().totp,
+    )?;
     let user = auth.login(
         "alice",
         "correct horse battery staple",

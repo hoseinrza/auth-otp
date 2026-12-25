@@ -107,10 +107,18 @@ impl AuthManager {
     }
 
     pub fn user(&self, username: &str) -> Option<&User> {
-        normalize_username(username).ok().and_then(|username| self.users.get(&username))
+        normalize_username(username)
+            .ok()
+            .and_then(|username| self.users.get(&username))
     }
 
-    pub fn login(&mut self, username: &str, password: &str, otp_code: Option<&str>, now: u64) -> Result<User> {
+    pub fn login(
+        &mut self,
+        username: &str,
+        password: &str,
+        otp_code: Option<&str>,
+        now: u64,
+    ) -> Result<User> {
         let username = normalize_username(username)?;
         let login_key = format!("login:{username}");
 
@@ -131,9 +139,6 @@ impl AuthManager {
             return Ok(user);
         }
 
-        let otp_key = format!("otp:{username}");
-        self.otp_limiter.hit(&otp_key, now)?;
-
         let Some(code) = otp_code else {
             return Err(AuthError::OtpRequired);
         };
@@ -142,11 +147,17 @@ impl AuthManager {
             return Err(AuthError::OtpNotEnabled);
         };
 
+        let otp_key = format!("otp:{username}");
+        self.otp_limiter.hit(&otp_key, now)?;
+
         match totp::verify_step(secret, code, now, user.last_otp_step, self.config.totp)? {
             Some(step) => {
                 self.otp_limiter.reset(&otp_key);
 
-                let user = self.users.get_mut(&username).ok_or(AuthError::UserNotFound)?;
+                let user = self
+                    .users
+                    .get_mut(&username)
+                    .ok_or(AuthError::UserNotFound)?;
                 user.last_otp_step = Some(step);
 
                 Ok(user.clone())
@@ -158,14 +169,18 @@ impl AuthManager {
     pub fn setup_totp(&mut self, username: &str) -> Result<TotpSetup> {
         let username = normalize_username(username)?;
 
-        let user = self.users.get_mut(&username).ok_or(AuthError::UserNotFound)?;
+        let user = self
+            .users
+            .get_mut(&username)
+            .ok_or(AuthError::UserNotFound)?;
 
         if user.otp_enabled {
             return Err(AuthError::OtpAlreadyEnabled);
         }
 
         let secret = totp::generate_secret()?;
-        let uri = totp::provisioning_uri(&self.config.issuer, &username, &secret, self.config.totp)?;
+        let uri =
+            totp::provisioning_uri(&self.config.issuer, &username, &secret, self.config.totp)?;
 
         user.otp_secret = Some(secret.clone());
         user.last_otp_step = None;
@@ -192,7 +207,10 @@ impl AuthManager {
 
         match totp::verify_step(&secret, code, now, None, self.config.totp)? {
             Some(step) => {
-                let user = self.users.get_mut(&username).ok_or(AuthError::UserNotFound)?;
+                let user = self
+                    .users
+                    .get_mut(&username)
+                    .ok_or(AuthError::UserNotFound)?;
                 user.otp_enabled = true;
                 user.last_otp_step = Some(step);
                 self.otp_limiter.reset(&otp_key);
@@ -207,9 +225,12 @@ impl AuthManager {
         let username = normalize_username(username)?;
         let disable_key = format!("disable-totp:{username}");
 
-        let user = self.users.get(&username).ok_or(AuthError::UserNotFound)?;
-
         self.login_limiter.hit(&disable_key, now)?;
+
+        let Some(user) = self.users.get(&username) else {
+            let _ = verify_password(password, dummy_hash());
+            return Err(AuthError::InvalidCredentials);
+        };
 
         if !verify_password(password, &user.password_hash)? {
             return Err(AuthError::InvalidCredentials);
@@ -221,7 +242,10 @@ impl AuthManager {
             return Err(AuthError::OtpNotEnabled);
         }
 
-        let user = self.users.get_mut(&username).ok_or(AuthError::UserNotFound)?;
+        let user = self
+            .users
+            .get_mut(&username)
+            .ok_or(AuthError::UserNotFound)?;
         user.otp_enabled = false;
         user.otp_secret = None;
         user.last_otp_step = None;
@@ -251,5 +275,6 @@ pub fn normalize_username(username: &str) -> Result<String> {
 fn dummy_hash() -> &'static str {
     static DUMMY_HASH: OnceLock<String> = OnceLock::new();
 
-    DUMMY_HASH.get_or_init(|| hash_secret("dummy password for timing equalization").unwrap_or_default())
+    DUMMY_HASH
+        .get_or_init(|| hash_secret("dummy password for timing equalization").unwrap_or_default())
 }

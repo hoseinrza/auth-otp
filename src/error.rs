@@ -34,7 +34,10 @@ impl fmt::Display for AuthError {
             Self::OtpAlreadyEnabled => f.write_str("two-factor authentication is already enabled"),
             Self::OtpNotEnabled => f.write_str("two-factor authentication is not set up"),
             Self::RateLimited { retry_after_secs } => {
-                write!(f, "too many attempts; try again in {retry_after_secs} seconds")
+                write!(
+                    f,
+                    "too many attempts; try again in {retry_after_secs} seconds"
+                )
             }
             Self::InvalidTotpSecret => f.write_str("invalid TOTP secret"),
             Self::InvalidConfig(message) => write!(f, "invalid configuration: {message}"),

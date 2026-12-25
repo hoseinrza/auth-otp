@@ -15,11 +15,15 @@ pub struct RateLimitConfig {
 impl RateLimitConfig {
     pub fn new(max_attempts: u32, window_secs: u64) -> Result<Self> {
         if max_attempts == 0 {
-            return Err(AuthError::InvalidConfig("rate limit max attempts must be greater than zero"));
+            return Err(AuthError::InvalidConfig(
+                "rate limit max attempts must be greater than zero",
+            ));
         }
 
         if window_secs == 0 {
-            return Err(AuthError::InvalidConfig("rate limit window must be greater than zero"));
+            return Err(AuthError::InvalidConfig(
+                "rate limit window must be greater than zero",
+            ));
         }
 
         Ok(Self {
@@ -161,12 +165,14 @@ impl RateLimiter {
     }
 
     pub fn prune(&self, now: u64) {
-        self.entries().retain(|_, entry| !self.is_expired(*entry, now));
+        self.entries()
+            .retain(|_, entry| !self.is_expired(*entry, now));
     }
 
     pub fn tracked_keys(&self, now: u64) -> usize {
-        self.prune(now);
-        self.entries().len()
+        let mut entries = self.entries();
+        entries.retain(|_, entry| !self.is_expired(*entry, now));
+        entries.len()
     }
 
     fn evict_if_needed(&self, entries: &mut HashMap<String, Entry>, now: u64) {
@@ -202,7 +208,9 @@ impl RateLimiter {
     }
 
     fn entries(&self) -> MutexGuard<'_, HashMap<String, Entry>> {
-        self.entries.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -223,12 +231,16 @@ mod tests {
 
         assert_eq!(
             limiter.check("login:alice", now),
-            Err(AuthError::RateLimited { retry_after_secs: 60 })
+            Err(AuthError::RateLimited {
+                retry_after_secs: 60
+            })
         );
         assert_eq!(limiter.remaining("login:alice", now), 0);
         assert_eq!(
             limiter.check("login:alice", now + 30),
-            Err(AuthError::RateLimited { retry_after_secs: 30 })
+            Err(AuthError::RateLimited {
+                retry_after_secs: 30
+            })
         );
         assert!(limiter.check("login:alice", now + 60).is_ok());
         assert_eq!(limiter.attempts("login:alice", now + 60), 0);
@@ -244,7 +256,9 @@ mod tests {
         assert!(limiter.hit("login:alice", now).is_ok());
         assert_eq!(
             limiter.hit("login:alice", now),
-            Err(AuthError::RateLimited { retry_after_secs: 60 })
+            Err(AuthError::RateLimited {
+                retry_after_secs: 60
+            })
         );
         assert_eq!(limiter.attempts("login:alice", now), 2);
     }
@@ -301,5 +315,47 @@ mod tests {
     fn validates_config() {
         assert!(RateLimitConfig::new(0, 60).is_err());
         assert!(RateLimitConfig::new(5, 0).is_err());
+    }
+
+    #[test]
+    fn concurrent_hits_are_counted_atomically() {
+        use std::sync::{Arc, Barrier};
+        use std::thread;
+
+        let limiter = Arc::new(RateLimiter::new(RateLimitConfig::new(10, 60).unwrap()));
+        let barrier = Arc::new(Barrier::new(20));
+        let handles: Vec<_> = (0..20)
+            .map(|_| {
+                let limiter = Arc::clone(&limiter);
+                let barrier = Arc::clone(&barrier);
+                thread::spawn(move || {
+                    barrier.wait();
+                    limiter.hit("login:alice", 100).is_ok()
+                })
+            })
+            .collect();
+
+        let mut allowed = 0;
+        for handle in handles {
+            if handle.join().unwrap() {
+                allowed += 1;
+            }
+        }
+
+        assert_eq!(allowed, 10);
+        assert_eq!(limiter.attempts("login:alice", 100), 10);
+    }
+
+    #[test]
+    fn tracked_keys_are_bounded_under_a_key_flood() {
+        let limiter = RateLimiter::new(RateLimitConfig::new(5, 60).unwrap());
+        let total = MAX_TRACKED_KEYS + 100;
+
+        for index in 0..total {
+            limiter.hit(&format!("key:{index}"), 100).unwrap();
+        }
+
+        assert_eq!(limiter.tracked_keys(100), MAX_TRACKED_KEYS);
+        assert_eq!(limiter.attempts(&format!("key:{}", total - 1), 100), 1);
     }
 }
